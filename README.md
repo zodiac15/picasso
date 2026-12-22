@@ -12,6 +12,8 @@ Convert any image into a sketch on MS Paint.
 **Step 3**: Run the script and follow the instructions.
 
     python picasso.py   
+
+When prompted, choose half-resolution fast mode to draw at half the width and height, reducing the pixel count to about one quarter with some loss of detail.
     
 ## Examples
 ### Black and White Sketch
