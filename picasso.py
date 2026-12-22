@@ -14,30 +14,59 @@ bucket_coord = (267,70)
 pencil_coord = (243,70)
 
 
-def Sort_Tuple(tup):  
-    return(sorted(tup, key = lambda x: x[0]))   
+def draw_runs(img_array, colour):
+	for i, row in enumerate(img_array):
+		mask = row == colour
+		transitions = np.diff(np.pad(mask.astype(np.int8), (1, 1)))
+		starts = np.flatnonzero(transitions == 1)
+		ends = np.flatnonzero(transitions == -1) - 1
+
+		for start, end in zip(starts, ends):
+			y = 300 + i
+			x_start = 300 + start
+			if start == end:
+				pyautogui.moveTo(x_start, y)
+				pyautogui.click()
+			else:
+				pyautogui.moveTo(x_start, y)
+				pyautogui.mouseDown()
+				pyautogui.moveTo(300 + end, y)
+				pyautogui.mouseUp()
 
 
-def pencil_sketch(img_location):
+def draw_colour_regions(img_array, colour):
+	mask = np.ascontiguousarray(img_array == colour, dtype=np.uint8)
+	_, labels = cv2.connectedComponents(mask, connectivity=4)
+	component_labels, first_pixels = np.unique(labels, return_index=True)
+
+	for label, pixel in zip(component_labels, first_pixels):
+		if label != 0:
+			y, x = divmod(int(pixel), img_array.shape[1])
+			pyautogui.click(300 + x, 300 + y)
+
+
+def pencil_sketch(img_location, fast_mode=False):
 
 	img = Image.open(img_location)
 
 	tx,ty = img.size
 	if ty>tx:
-		img = img.resize(((100*ty)//tx,100))
+		size = ((100*ty)//tx,100)
 	else:
-		img = img.resize((300,(300*ty)//tx))
+		size = (300,(300*ty)//tx)
+	if fast_mode:
+		size = (max(1, size[0]//2), max(1, size[1]//2))
+	img = img.resize(size)
 		
 		
 
-	img = cv2.cvtColor(numpy.array(img), cv2.COLOR_RGB2BGR)
+	img = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 	gray_image = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) 
 	inverted_gray_image = 255 - gray_image
 	blurred_img = cv2.GaussianBlur(inverted_gray_image, (21,21),0) 
 	inverted_blurred_img = 255 - blurred_img
 	sketch = cv2.divide(gray_image, inverted_blurred_img, scale = 256.0)
 
-	sketch = cv2.cvtColor(sketch, cv2.COLOR_BGR2RGB)
 	img = Image.fromarray(sketch)
 	
 	img = img.convert('P', palette=Image.ADAPTIVE, colors=2,dither=Image.FLOYDSTEINBERG)
@@ -47,20 +76,21 @@ def pencil_sketch(img_location):
 
 
 def draw_bw(img_array):
-	
-	for i in range(len(img_array)):
-		for j in range(len(img_array[0])):
-			if img_array[i][j] == 1:
-				pyautogui.moveTo(300+j,300+i)
-				pyautogui.click()
+	pyautogui.moveTo(colour_coordinate[0])
+	pyautogui.click()
+	pyautogui.click(pencil_coord)
+	draw_runs(img_array, 1)
 
 
-def colour_sketch(img_location):
+def colour_sketch(img_location, fast_mode=False):
 
 	img = Image.open(img_location)
 	width, height = img.size
-	p_img = Image.new('P', ((300*width)//height,300))
-	img = img.resize(((300*width)//height,300))
+	size = ((300*width)//height,300)
+	if fast_mode:
+		size = (max(1, size[0]//2), max(1, size[1]//2))
+	p_img = Image.new('P', size)
+	img = img.resize(size)
 	
 	pall = [0,0,0,237,28,36,255,127,39,255,242,0,39,177,76,0,162,232,63,72,204,255,255,255]#[227, 217, 210, 215, 190, 172, 176, 120, 85, 118, 64, 36]
 	p_img.putpalette(pall * 32)
@@ -70,11 +100,8 @@ def colour_sketch(img_location):
 
 
 def draw_colour(img_array):
-
-	sorted_colour = Sort_Tuple(test.getcolors())
-	
-	#TODO draw rectangle
-	prominent = sorted_colour.pop(-1)[1]
+	color_counts = np.bincount(img_array.ravel(), minlength=len(colour_coordinate))
+	prominent = int(color_counts.argmax())
 	pyautogui.moveTo(colour_coordinate[prominent])
 	pyautogui.click()
 	pyautogui.click(rectangle_coord)
@@ -83,40 +110,34 @@ def draw_colour(img_array):
 	pyautogui.click(bucket_coord)
 	pyautogui.moveTo(300+(len(img_array[0])//2),300+(len(img_array)//2))
 	pyautogui.click()
-	pyautogui.click(pencil_coord)
-
 
 	
-	for color in range(8):
-		if color==prominent:
-			pass
-		else:
-			pyautogui.moveTo(colour_coordinate[color])
-			pyautogui.click()
-			for i in range(len(img_array)):
-				for j in range(len(img_array[0])):
-					if img_array[i][j] == color:
-						pyautogui.moveTo(300+j,300+i)
-						pyautogui.click()
+	for color, count in enumerate(color_counts):
+		if color == prominent or count == 0:
+			continue
+		pyautogui.moveTo(colour_coordinate[color])
+		pyautogui.click()
+		draw_colour_regions(img_array, color)
 
 
 choice = input("Colour(c) or Pencil(p)?")
+fast_mode = input("Use half-resolution fast mode? (y/n): ").lower() == 'y'
 if choice=="c":
-	test,img_array = colour_sketch(img_location)
+	test,img_array = colour_sketch(img_location, fast_mode)
 	test.show()
 	print(test.size)
 	ans = input("Draw?(y/n): ")
 	if ans=='y':
 		sleep(5)
 		draw_colour(img_array)
-elif chice=="p":
-	test,img_array = pencil_sketch(img_location)
+elif choice=="p":
+	test,img_array = pencil_sketch(img_location, fast_mode)
 	test.show()
 	print(test.size)
 	ans = input("Draw?(y/n): ")
 	if ans=='y':
 		sleep(5)
-		draw_pencil(img_array)
+		draw_bw(img_array)
 
 
 else:
